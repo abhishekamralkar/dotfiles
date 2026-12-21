@@ -173,3 +173,10 @@ fi
 if command -v oh-my-posh >/dev/null; then
     eval "$(oh-my-posh init zsh --config ~/.config/ohmyposh/base.toml)"
 fi
+
+# fnm
+FNM_PATH="/opt/homebrew/opt/fnm/bin"
+if [ -d "$FNM_PATH" ]; then
+  eval "$(fnm env --shell zsh)"
+fi
+eval "$(fnm env --use-on-cd)"
