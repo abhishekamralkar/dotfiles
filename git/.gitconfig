@@ -17,7 +17,7 @@
 [diff]
     colorMoved = default
 [commit]
-	gpgsign = true
+	gpgsign = false
 [pull]
 	rebase = true
 [init]
