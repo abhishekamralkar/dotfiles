@@ -1,49 +1,87 @@
 # ============================================================================
+# Environment & Path
+# ============================================================================
+if [[ "$(uname)" == Darwin ]]; then
+    if [[ -x /opt/homebrew/bin/brew ]]; then
+        eval "$(/opt/homebrew/bin/brew shellenv)"
+    elif [[ -x /usr/local/bin/brew ]]; then
+        eval "$(/usr/local/bin/brew shellenv)"
+    elif command -v brew >/dev/null; then
+        eval "$(brew shellenv)"
+    fi
+fi
+
+export GOPATH=$HOME/go
+export PATH=$PATH:/usr/local/go/bin:$GOPATH/bin:~/bin:~/.local/bin:~/.opencode/bin
+export AWS_CLI_AUTO_PROMPT=on
+
+[ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
+
+# ============================================================================
 # Zinit Plugin Manager Setup
 # ============================================================================
 ZINIT_HOME="${XDG_DATA_HOME:-${HOME}/.local/share}/zinit/zinit.git"
-if [ ! -d "$ZINIT_HOME" ]; then
-    mkdir -p "$(dirname "$ZINIT_HOME")"
-    git clone https://github.com/zdharma-continuum/zinit.git "$ZINIT_HOME"
+if [[ ! -r "$ZINIT_HOME/zinit.zsh" ]]; then
+    if [[ -e "$ZINIT_HOME" || -L "$ZINIT_HOME" ]] &&
+        ! command rmdir -- "$ZINIT_HOME" 2>/dev/null; then
+        if [[ ! -r "$ZINIT_HOME/zinit.zsh" ]]; then
+            print -ru2 -- "Zinit checkout at $ZINIT_HOME is incomplete. Move it aside to reinstall."
+        fi
+    else
+        # Publish the checkout only after a successful clone.
+        (
+            command mkdir -p -- "${ZINIT_HOME:h}" || exit 1
+            zinit_staging=$(command mktemp -d "${ZINIT_HOME:h}/.zinit-bootstrap.XXXXXXXX") || exit 1
+            {
+                command git clone -- https://github.com/zdharma-continuum/zinit.git "$zinit_staging/${ZINIT_HOME:t}" &&
+                    [[ -r "$zinit_staging/${ZINIT_HOME:t}/zinit.zsh" ]] &&
+                    command mv -n -- "$zinit_staging/${ZINIT_HOME:t}" "${ZINIT_HOME:h}/"
+            } always {
+                command rm -rf -- "$zinit_staging"
+            }
+        )
+        if [[ ! -r "$ZINIT_HOME/zinit.zsh" ]]; then
+            print -ru2 -- "Zinit installation failed. Plugins are disabled for this shell."
+        fi
+    fi
 fi
-source "${ZINIT_HOME}/zinit.zsh" 
 
-# ============================================================================
-# Homebrew (macOS)
-# ============================================================================
-if [[ "$(uname)" == "Darwin" ]]; then
-    eval "$(/opt/homebrew/bin/brew shellenv)"
+if [[ -r "$ZINIT_HOME/zinit.zsh" ]]; then
+    source "$ZINIT_HOME/zinit.zsh"
 fi
 
 # ============================================================================
-# Plugins (Order: completions -> suggestions -> tab -> highlight)
+# Plugins & Completions
 # ============================================================================
-zinit light zsh-users/zsh-completions
-zinit light zsh-users/zsh-autosuggestions
-zinit light Aloxaf/fzf-tab
-zinit light zsh-users/zsh-syntax-highlighting
+if (( $+functions[zinit] )); then
+    zinit light zsh-users/zsh-completions
+    zinit snippet OMZP::git
+    zinit snippet OMZP::sudo
+    zinit snippet OMZP::aws
+    zinit snippet OMZP::kubectl
+    zinit snippet OMZP::kubectx
+fi
 
-# ============================================================================
-# Oh-My-Zsh Plugins (Snippets)
-# ============================================================================
-zinit snippet OMZP::git
-zinit snippet OMZP::sudo
-zinit snippet OMZP::aws
-zinit snippet OMZP::kubectl
-zinit snippet OMZP::kubectx
+if autoload -Uz compinit && compinit && (( $+functions[zinit] )); then
+    zinit cdreplay -q
+    if command -v fzf >/dev/null; then
+        zinit light Aloxaf/fzf-tab
+    fi
+fi
 
-# ============================================================================
-# Completions & Styling
-# ============================================================================
-autoload -U compinit && compinit
-zinit cdreplay -q
+if (( $+functions[zinit] )); then
+    zinit light zsh-users/zsh-autosuggestions
+    zinit light zsh-users/zsh-syntax-highlighting
+fi
 
 zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
 zstyle ':completion:*' use-cache on
 zstyle ':completion:*' cache-path "${XDG_CACHE_HOME:-$HOME/.cache}/zsh/compcache"
-zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza -1 --color=always $realpath'
-zstyle ':fzf-tab:complete:__zoxide_z:*' fzf-preview 'eza -1 --color=always $realpath'
+if command -v eza >/dev/null; then
+    zstyle ':fzf-tab:complete:cd:*' fzf-preview 'eza -1 --color=always $realpath'
+    zstyle ':fzf-tab:complete:__zoxide_z:*' fzf-preview 'eza -1 --color=always $realpath'
+fi
 
 # ============================================================================
 # Keybindings
@@ -51,13 +89,6 @@ zstyle ':fzf-tab:complete:__zoxide_z:*' fzf-preview 'eza -1 --color=always $real
 bindkey -e
 bindkey '^p' history-search-backward
 bindkey '^n' history-search-forward
-
-# ============================================================================
-# Environment & Path
-# ============================================================================
-export GOPATH=$HOME/go
-export PATH=$PATH:/usr/local/go/bin:$GOPATH/bin:~/bin:~/.local/bin:~/.opencode/bin:~/.local/bin/claude
-export AWS_CLI_AUTO_PROMPT=on
 
 # History (Atuin will take over, but we keep these for fallback)
 HISTSIZE=100000
@@ -90,29 +121,28 @@ if command -v bat >/dev/null; then
 fi
 
 # Search & Disk (rg, fd, dust)
-alias find='fd'
-alias grep='rg'
-alias du='dust'
+command -v fd >/dev/null && alias find='fd'
+command -v rg >/dev/null && alias grep='rg'
+command -v dust >/dev/null && alias du='dust'
 
 # System Monitoring & Utilities
-alias k="kubectl"
-alias man="tldr"
-alias ping="gping"
-alias top="btm"
-alias htop="btm"
-alias vim="nvim"
+command -v kubectl >/dev/null && alias k='kubectl'
+command -v tldr >/dev/null && alias man='tldr'
+command -v gping >/dev/null && alias ping='gping'
+if command -v btm >/dev/null; then
+    alias top='btm'
+    alias htop='btm'
+fi
+command -v nvim >/dev/null && alias vim='nvim'
+
 # ============================================================================
 # Shell Integrations (Initializations)
 # ============================================================================
-
-# Cargo (Rust)
-[ -f "$HOME/.cargo/env" ] && source "$HOME/.cargo/env"
 
 # Zoxide (Smarter cd)
 if command -v zoxide >/dev/null; then
   eval "$(zoxide init zsh)"
   alias cd='z'
-  alias zi='z -i'
 fi
 
 # Atuin (Magic Shell History)
@@ -130,11 +160,16 @@ if command -v fzf >/dev/null; then
   fi
 fi
 
-# Oh My Posh (Prompt) - Keep this at the very end
-eval "$(oh-my-posh init zsh --config ~/.config/ohmyposh/base.toml)"
 export NVM_DIR="$HOME/.nvm"
 [ -s "$NVM_DIR/nvm.sh" ] && \. "$NVM_DIR/nvm.sh"  # This loads nvm
 [ -s "$NVM_DIR/bash_completion" ] && \. "$NVM_DIR/bash_completion"  # This loads nvm bash_completion
 command -v direnv >/dev/null && eval "$(direnv hook zsh)"
 
-[ -f ~/.fzf.zsh ] && source ~/.fzf.zsh
+if [[ -f ~/.fzf.zsh ]]; then
+    source ~/.fzf.zsh
+fi
+
+# Oh My Posh (Prompt)
+if command -v oh-my-posh >/dev/null; then
+    eval "$(oh-my-posh init zsh --config ~/.config/ohmyposh/base.toml)"
+fi
